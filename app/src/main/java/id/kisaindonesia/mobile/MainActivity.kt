@@ -3,17 +3,20 @@ package id.kisaindonesia.mobile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -343,6 +346,12 @@ class MainActivity : AppCompatActivity() {
     // ---------- Downloads ----------
 
     private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimetype: String?) {
+        // File yang dibuat website sebagai data URL (base64) tidak bisa diambil
+        // DownloadManager, jadi isinya langsung kita simpan sendiri
+        if (url.startsWith("data:")) {
+            saveDataUrl(url, contentDisposition, mimetype)
+            return
+        }
         try {
             val fileName = URLUtil.guessFileName(url, contentDisposition, mimetype)
             val cookie = CookieManager.getInstance().getCookie(url)
@@ -373,10 +382,97 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // data:[<mime>][;base64],<isi> -> disimpan ke folder Download
+    private fun saveDataUrl(url: String, contentDisposition: String?, mimetype: String?) {
+        val comma = url.indexOf(',')
+        if (comma < 0) {
+            Toast.makeText(this, "Download failed: invalid file", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val header = url.substring(5, comma)
+        val mime = header.substringBefore(';').ifBlank { null }
+            ?: mimetype?.takeIf { it.isNotBlank() }
+            ?: "application/octet-stream"
+        val fileName = dataUrlFileName(contentDisposition, mime)
+
+        Toast.makeText(this, "Downloading $fileName", Toast.LENGTH_SHORT).show()
+        Thread {
+            val saved = try {
+                val payload = url.substring(comma + 1)
+                val bytes = if (header.endsWith(";base64")) {
+                    Base64.decode(payload, Base64.DEFAULT)
+                } else {
+                    Uri.decode(payload).toByteArray()
+                }
+                writeToDownloads(fileName, mime, bytes)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                val msg = if (saved != null) "Tersimpan di Download/$saved" else "Download failed"
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun dataUrlFileName(contentDisposition: String?, mime: String): String {
+        val fromHeader = contentDisposition
+            ?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").find(it)?.groupValues?.get(1) }
+            ?.let { Uri.decode(it).substringAfterLast('/').trim() }
+            ?.takeIf { it.isNotEmpty() }
+        if (fromHeader != null) return fromHeader
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        return "Kisa_$stamp.$ext"
+    }
+
+    /** Menyimpan file ke folder Download, mengembalikan nama file yang dipakai. */
+    private fun writeToDownloads(fileName: String, mime: String, bytes: ByteArray): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Cannot create file")
+            try {
+                contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+            return fileName
+        }
+        // Android 9 ke bawah: tulis langsung (butuh WRITE_EXTERNAL_STORAGE)
+        @Suppress("DEPRECATION")
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.exists()) dir.mkdirs()
+        val base = fileName.substringBeforeLast('.')
+        val ext = fileName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        var file = File(dir, fileName)
+        var n = 1
+        while (file.exists()) {
+            file = File(dir, "$base ($n)$ext")
+            n++
+        }
+        file.writeBytes(bytes)
+        MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf(mime), null)
+        return file.name
+    }
+
     private fun createWebViewClient() = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
             if (url.startsWith("http://") || url.startsWith("https://")) return false
+            if (url.startsWith("data:")) {
+                saveDataUrl(url, null, null)
+                return true
+            }
             // tel:, mailto:, whatsapp:, geo:, intent: ... hand off to the system
             return try {
                 startActivity(Intent(Intent.ACTION_VIEW, request.url))
