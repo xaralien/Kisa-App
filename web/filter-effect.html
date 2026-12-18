@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Filter Foto</title>
+<style>
+  :root {
+    --bg: #141315;
+    --panel: #1d1c1f;
+    --panel-2: #262529;
+    --line: #34323a;
+    --text: #f3f1f5;
+    --muted: #a19fa8;
+    --accent: #f06ba8;
+    --accent-ink: #1a0b12;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .app {
+    max-width: 1200px; margin: 0 auto; min-height: 100%;
+    display: flex; flex-direction: column;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    gap: 16px;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .actions { display: flex; gap: 8px; }
+  .btn {
+    border: 1px solid var(--line); background: var(--panel-2);
+    padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 14px;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .btn:hover { border-color: #4a4752; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn svg { width: 16px; height: 16px; }
+
+  /* Upload state */
+  .drop {
+    flex: 1; min-height: 60vh;
+    border: 2px dashed var(--line); border-radius: var(--radius);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 10px; padding: 24px; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: rgba(240,107,168,.06); }
+  .drop svg { width: 44px; height: 44px; color: var(--accent); }
+  .drop strong { font-size: 17px; }
+  .drop span { color: var(--muted); font-size: 14px; }
+
+  /* Editor state */
+  .editor { flex: 1; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .editor > * { min-width: 0; }
+  @media (min-width: 900px) {
+    .editor { grid-template-columns: minmax(0, 1fr) 340px; }
+  }
+  .stage {
+    position: relative; background: #0c0b0d; border-radius: var(--radius);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 260px; height: 52vh; overflow: hidden;
+  }
+  @media (min-width: 900px) { .stage { height: min(68vh, 720px); } }
+  @media (max-width: 520px) { header p { display: none; } }
+  .stage canvas { max-width: 100%; max-height: 100%; display: block; }
+  .badge {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(0,0,0,.6); backdrop-filter: blur(6px);
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  }
+  .hold {
+    position: absolute; bottom: 12px; right: 12px;
+    background: rgba(0,0,0,.6); backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,.15); border-radius: 999px;
+    padding: 8px 14px; font-size: 13px; font-weight: 600;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  .hold:active, .hold.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+
+  .filters {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 84px;
+    gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity;
+  }
+  @media (min-width: 900px) {
+    .filters {
+      grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); grid-auto-columns: auto;
+      overflow-x: visible; overflow-y: auto; max-height: calc(68vh - 150px);
+    }
+  }
+  .f {
+    background: none; border: 0; padding: 0; text-align: center;
+    display: flex; flex-direction: column; gap: 6px; scroll-snap-align: start;
+  }
+  .f canvas {
+    width: 100%; aspect-ratio: 1; border-radius: 10px; display: block;
+    outline: 2px solid transparent; outline-offset: 2px; background: var(--panel-2);
+    transition: outline-color .12s;
+  }
+  .f span { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .f[aria-pressed="true"] canvas { outline-color: var(--accent); }
+  .f[aria-pressed="true"] span { color: var(--text); font-weight: 700; }
+  .f:focus-visible { outline: none; }
+  .f:focus-visible canvas { outline-color: #fff; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .row label { font-weight: 600; font-size: 14px; }
+  .row output { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: #fff; color: #111; padding: 10px 16px; border-radius: 10px; font-weight: 600;
+    font-size: 14px; opacity: 0; transition: .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>Filter Foto</h1>
+      <p>Unggah foto, pilih filter, lalu unduh hasilnya.</p>
+    </div>
+    <div class="actions">
+      <button class="btn hidden" id="changeBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v12M7 9l5-5 5 5"/></svg>
+        Ganti foto
+      </button>
+      <button class="btn primary hidden" id="downloadBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v12M7 11l5 5 5-5"/></svg>
+        Unduh
+      </button>
+    </div>
+  </header>
+
+  <input type="file" id="fileInput" accept="image/*" hidden>
+
+  <label class="drop" id="drop" for="fileInput">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+    <strong>Pilih atau tarik foto ke sini</strong>
+    <span>JPG, PNG, atau WEBP. Foto diproses di perangkatmu, tidak dikirim ke mana pun.</span>
+  </label>
+
+  <main class="editor hidden" id="editor">
+    <div class="stage">
+      <canvas id="preview"></canvas>
+      <div class="badge" id="badge">Original</div>
+      <button class="hold" id="holdBtn" type="button">Tahan untuk lihat asli</button>
+    </div>
+
+    <div class="side">
+      <section class="card">
+        <h2>Filter</h2>
+        <div class="filters" id="filters" role="group" aria-label="Pilihan filter"></div>
+      </section>
+      <section class="card">
+        <div class="row">
+          <label for="intensity">Intensitas</label>
+          <output id="intensityOut">100%</output>
+        </div>
+        <input type="range" id="intensity" min="0" max="100" value="100">
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  /* ---------- Filter definitions ---------- */
+  // Each filter is a set of adjustments applied per pixel.
+  //   tint: [r,g,b] added to every pixel      sat: saturation multiplier
+  //   br: brightness offset                   ct: contrast multiplier
+  //   mono: grayscale                         sepia: 0..1 sepia mix
+  //   fade: lift blacks (0..80)               split: {sh:[r,g,b], hi:[r,g,b]} shadow/highlight tint
+  //   vig: vignette 0..1                      grain: noise amount
+  const FILTERS = [
+    { id: 'original', name: 'Original', o: {} },
+    { id: 'warm',     name: 'Warm',     o: { tint: [22, 8, -20], sat: 1.06 } },
+    { id: 'cold',     name: 'Cold',     o: { tint: [-16, 2, 24], sat: 0.94 } },
+    { id: 'vivid',    name: 'Vivid',    o: { sat: 1.5, ct: 1.1 } },
+    { id: 'cinema',   name: 'Sinematik',o: { split: { sh: [-22, 8, 26], hi: [26, 8, -22] }, ct: 1.12, sat: 1.05 } },
+    { id: 'sunset',   name: 'Sunset',   o: { tint: [26, 4, -8], split: { sh: [10, -6, 22], hi: [18, 6, -18] }, sat: 1.15 } },
+    { id: 'rose',     name: 'Rose',     o: { tint: [20, -4, 12], fade: 14, sat: 0.95 } },
+    { id: 'forest',   name: 'Forest',   o: { tint: [-10, 14, -4], sat: 1.1, ct: 1.05 } },
+    { id: 'vintage',  name: 'Vintage',  o: { sepia: 0.35, fade: 30, ct: 0.9, tint: [10, 2, -12], vig: 0.35 } },
+    { id: 'retro',    name: 'Retro',    o: { fade: 26, split: { sh: [0, 10, 30], hi: [30, 14, -16] }, sat: 0.85, grain: 16 } },
+    { id: 'fade',     name: 'Fade',     o: { fade: 48, sat: 0.72, ct: 0.86 } },
+    { id: 'drama',    name: 'Drama',    o: { ct: 1.35, sat: 1.15, br: -8, vig: 0.45 } },
+    { id: 'lomo',     name: 'Lomo',     o: { ct: 1.3, sat: 1.3, vig: 0.7 } },
+    { id: 'bw',       name: 'B&W',      o: { mono: true, ct: 1.1 } },
+    { id: 'noir',     name: 'Noir',     o: { mono: true, ct: 1.5, br: -12, vig: 0.5, grain: 10 } },
+    { id: 'sepia',    name: 'Sepia',    o: { sepia: 1, ct: 1.02 } },
+  ];
+
+  const clamp = v => v < 0 ? 0 : v > 255 ? 255 : v;
+
+  // Returns a new ImageData with the filter fully applied.
+  function applyFilter(src, o) {
+    const { width: w, height: h, data: s } = src;
+    const out = new ImageData(w, h);
+    const d = out.data;
+    const tint = o.tint || [0, 0, 0];
+    const sat = o.sat ?? 1, br = o.br || 0, ct = o.ct ?? 1;
+    const sep = o.sepia || 0, fade = o.fade || 0, vig = o.vig || 0, grain = o.grain || 0;
+    const sh = o.split?.sh, hi = o.split?.hi;
+    const cx = w / 2, cy = h / 2, maxD = Math.hypot(cx, cy);
+    const fk = 1 - fade / 255;
+
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i += 4) {
+        let r = s[i], g = s[i + 1], b = s[i + 2];
+
+        if (o.mono) { const l = 0.299 * r + 0.587 * g + 0.114 * b; r = g = b = l; }
+        if (sep) {
+          const sr = 0.393 * r + 0.769 * g + 0.189 * b;
+          const sg = 0.349 * r + 0.686 * g + 0.168 * b;
+          const sb = 0.272 * r + 0.534 * g + 0.131 * b;
+          r += (sr - r) * sep; g += (sg - g) * sep; b += (sb - b) * sep;
+        }
+        if (sat !== 1) {
+          const l = 0.299 * r + 0.587 * g + 0.114 * b;
+          r = l + (r - l) * sat; g = l + (g - l) * sat; b = l + (b - l) * sat;
+        }
+        if (sh) {
+          const t = (0.299 * r + 0.587 * g + 0.114 * b) / 255, u = 1 - t;
+          r += sh[0] * u + hi[0] * t; g += sh[1] * u + hi[1] * t; b += sh[2] * u + hi[2] * t;
+        }
+        r += tint[0] + br; g += tint[1] + br; b += tint[2] + br;
+        if (ct !== 1) { r = (r - 128) * ct + 128; g = (g - 128) * ct + 128; b = (b - 128) * ct + 128; }
+        if (fade) { r = r * fk + fade; g = g * fk + fade; b = b * fk + fade; }
+        if (vig) {
+          const dist = Math.hypot(x - cx, y - cy) / maxD;
+          const f = 1 - vig * dist * dist * 1.2;
+          r *= f; g *= f; b *= f;
+        }
+        if (grain) { const n = (Math.random() - 0.5) * grain * 2; r += n; g += n; b += n; }
+
+        d[i] = clamp(r); d[i + 1] = clamp(g); d[i + 2] = clamp(b); d[i + 3] = s[i + 3];
+      }
+    }
+    return out;
+  }
+
+  // Blend original and filtered by amount (0..1).
+  function mix(orig, filt, amt) {
+    if (amt >= 1) return filt;
+    const out = new ImageData(orig.width, orig.height);
+    const a = orig.data, b = filt.data, d = out.data;
+    for (let i = 0; i < a.length; i += 4) {
+      d[i]     = a[i]     + (b[i]     - a[i])     * amt;
+      d[i + 1] = a[i + 1] + (b[i + 1] - a[i + 1]) * amt;
+      d[i + 2] = a[i + 2] + (b[i + 2] - a[i + 2]) * amt;
+      d[i + 3] = a[i + 3];
+    }
+    return out;
+  }
+
+  /* ---------- DOM ---------- */
+  const $ = id => document.getElementById(id);
+  const fileInput = $('fileInput'), drop = $('drop'), editor = $('editor');
+  const preview = $('preview'), pctx = preview.getContext('2d', { willReadFrequently: true });
+  const filtersEl = $('filters'), badge = $('badge'), holdBtn = $('holdBtn');
+  const intensity = $('intensity'), intensityOut = $('intensityOut');
+  const changeBtn = $('changeBtn'), downloadBtn = $('downloadBtn'), toast = $('toast');
+
+  const PREVIEW_MAX = 1400, THUMB = 168;
+  let img = null, fileName = 'foto';
+  let origData = null, filtered = null, current = FILTERS[0];
+
+  /* ---------- Loading ---------- */
+  function loadFile(file) {
+    if (!file || !file.type.startsWith('image/')) { showToast('File harus berupa gambar'); return; }
+    fileName = file.name.replace(/\.[^.]+$/, '') || 'foto';
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => { img = im; setup(); };
+    im.onerror = () => showToast('Gambar tidak bisa dibuka');
+    im.src = url;
+  }
+
+  function setup() {
+    const scale = Math.min(1, PREVIEW_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    preview.width = Math.round(img.naturalWidth * scale);
+    preview.height = Math.round(img.naturalHeight * scale);
+    pctx.drawImage(img, 0, 0, preview.width, preview.height);
+    origData = pctx.getImageData(0, 0, preview.width, preview.height);
+
+    drop.classList.add('hidden');
+    editor.classList.remove('hidden');
+    changeBtn.classList.remove('hidden');
+    downloadBtn.classList.remove('hidden');
+
+    buildThumbs();
+    select(current);
+  }
+
+  function buildThumbs() {
+    filtersEl.innerHTML = '';
+    // square center crop for thumbnails
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
+    const base = document.createElement('canvas');
+    base.width = base.height = THUMB;
+    const bctx = base.getContext('2d', { willReadFrequently: true });
+    bctx.drawImage(img, sx, sy, side, side, 0, 0, THUMB, THUMB);
+    const baseData = bctx.getImageData(0, 0, THUMB, THUMB);
+
+    FILTERS.forEach(f => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'f';
+      btn.dataset.id = f.id;
+      btn.setAttribute('aria-pressed', 'false');
+      const c = document.createElement('canvas');
+      c.width = c.height = THUMB;
+      c.getContext('2d').putImageData(applyFilter(baseData, f.o), 0, 0);
+      const label = document.createElement('span');
+      label.textContent = f.name;
+      btn.append(c, label);
+      btn.addEventListener('click', () => select(f));
+      filtersEl.append(btn);
+    });
+  }
+
+  /* ---------- Rendering ---------- */
+  function select(f) {
+    current = f;
+    filtered = applyFilter(origData, f.o);
+    filtersEl.querySelectorAll('.f').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === f.id)));
+    badge.textContent = f.name;
+    render();
+  }
+
+  let raf = 0;
+  function render() {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      if (!origData) return;
+      pctx.putImageData(mix(origData, filtered, intensity.value / 100), 0, 0);
+    });
+  }
+
+  intensity.addEventListener('input', () => {
+    intensityOut.textContent = intensity.value + '%';
+    render();
+  });
+
+  // Hold to compare with the original
+  const showOrig = on => {
+    if (!origData) return;
+    holdBtn.classList.toggle('on', on);
+    if (on) { cancelAnimationFrame(raf); pctx.putImageData(origData, 0, 0); badge.textContent = 'Asli'; }
+    else { badge.textContent = current.name; render(); }
+  };
+  holdBtn.addEventListener('pointerdown', e => { e.preventDefault(); holdBtn.setPointerCapture(e.pointerId); showOrig(true); });
+  ['pointerup', 'pointercancel'].forEach(ev => holdBtn.addEventListener(ev, () => showOrig(false)));
+  holdBtn.addEventListener('contextmenu', e => e.preventDefault());
+
+  /* ---------- Download (full resolution) ---------- */
+  downloadBtn.addEventListener('click', () => {
+    if (!img) return;
+    downloadBtn.disabled = true;
+    showToast('Menyiapkan foto…');
+    setTimeout(() => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const src = ctx.getImageData(0, 0, c.width, c.height);
+        ctx.putImageData(mix(src, applyFilter(src, current.o), intensity.value / 100), 0, 0);
+        const a = document.createElement('a');
+        a.href = c.toDataURL('image/jpeg', 0.92);
+        a.download = `${fileName}-${current.id}.jpg`;
+        document.body.append(a); a.click(); a.remove();
+        showToast('Foto diunduh');
+      } catch (err) {
+        showToast('Gagal menyimpan foto');
+      } finally {
+        downloadBtn.disabled = false;
+      }
+    }, 30);
+  });
+
+  /* ---------- Input wiring ---------- */
+  fileInput.addEventListener('change', () => { loadFile(fileInput.files[0]); fileInput.value = ''; });
+  changeBtn.addEventListener('click', () => fileInput.click());
+  ['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  document.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+  document.addEventListener('paste', e => {
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (item) loadFile(item.getAsFile());
+  });
+
+  let toastT;
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => toast.classList.remove('show'), 1800);
+  }
+})();
+</script>
+</body>
+</html>
