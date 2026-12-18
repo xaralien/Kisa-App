@@ -140,7 +140,8 @@ class MainActivity : AppCompatActivity() {
         // (lihat SCREENSHOT_BLOCKED_PATHS). Selain memblokir tangkapan layar, flag ini juga
         // mengosongkan pratinjau app di Recent apps dan mencegah tampilan dilempar ke
         // layar eksternal yang tidak aman (mis. casting).
-        updateScreenshotBlock(startUrl)
+        val initialUrl = appLinkUrl(intent) ?: startUrl
+        updateScreenshotBlock(initialUrl)
 
         setContentView(R.layout.activity_main)
 
@@ -164,7 +165,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
-            webView.loadUrl(startUrl)
+            webView.loadUrl(initialUrl)
         } else {
             webView.restoreState(savedInstanceState)
         }
@@ -687,6 +688,19 @@ class MainActivity : AppCompatActivity() {
             .setDuration(350)
             .withEndAction { splashOverlay.visibility = View.GONE }
             .start()
+    }
+
+    // App sudah terbuka lalu link /stories... diklik lagi dari WhatsApp, browser, dll.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        appLinkUrl(intent)?.let { webView.loadUrl(it) }
+    }
+
+    /** URL kisaindonesia.id dari App Link yang membuka app, atau null kalau dibuka biasa. */
+    private fun appLinkUrl(intent: Intent?): String? {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return null
+        if (uri.scheme != "https" || uri.host != Uri.parse(startUrl).host) return null
+        return uri.toString()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
